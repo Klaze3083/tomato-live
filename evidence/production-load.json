@@ -1,0 +1,176 @@
+{
+  "origin": "https://tomato-live-nine-theta.vercel.app",
+  "region": "dub1",
+  "trip_seconds": 12,
+  "poll_sleep_seconds": 1,
+  "runs": [
+    {
+      "start_utc": "20261227-155528",
+      "orders": 200,
+      "riders": 100,
+      "slots_per_rider": 2,
+      "center": [
+        30.23,
+        76.47
+      ],
+      "window_seconds": 80,
+      "client": {
+        "created_and_ready": 200,
+        "accepted": 200,
+        "submission_seconds": 79.6,
+        "ready_seconds": 80.39,
+        "drain_seconds": 17.26,
+        "elapsed_seconds": 97.65,
+        "delivered": 200,
+        "pings": 1719,
+        "observed_peak_per_rider": 2,
+        "observed_duplicate_accepts": 0,
+        "observed_capacity_violations": 0,
+        "ready_request_to_first_poll_seconds_p50": 1.138,
+        "ready_request_to_first_poll_seconds_p95": 1.748,
+        "sample_count": 200,
+        "http_statuses": {
+          "200": 10974
+        },
+        "errors": 0
+      },
+      "postgres": {
+        "orders": 200,
+        "paid": 200,
+        "ready": 200,
+        "offered": 200,
+        "accepted": 200,
+        "delivered": 200,
+        "multiple_accepts": 0,
+        "expiries": 0,
+        "live": 0,
+        "order_overlaps": 0,
+        "slot_overlaps": 0,
+        "peak_simultaneous_reservations": 43,
+        "over_one_second": 0,
+        "over_three_seconds": 0,
+        "creation_span_s": 79.478,
+        "ready_span_s": 79.366,
+        "offer_seconds_p50_p95_p99_max": [
+          0.1140005,
+          0.1714638,
+          0.231591899999999,
+          0.337758
+        ],
+        "overdue_jobs": 0
+      }
+    },
+    {
+      "start_utc": "20261227-155019",
+      "orders": 300,
+      "riders": 100,
+      "slots_per_rider": 2,
+      "center": [
+        30.71,
+        76.47
+      ],
+      "window_seconds": 120,
+      "client": {
+        "created_and_ready": 300,
+        "accepted": 300,
+        "submission_seconds": 119.6,
+        "ready_seconds": 120.44,
+        "drain_seconds": 16.51,
+        "elapsed_seconds": 136.95,
+        "delivered": 300,
+        "pings": 2351,
+        "observed_peak_per_rider": 2,
+        "observed_duplicate_accepts": 0,
+        "observed_capacity_violations": 0,
+        "ready_request_to_first_poll_seconds_p50": 1.224,
+        "ready_request_to_first_poll_seconds_p95": 1.798,
+        "sample_count": 300,
+        "http_statuses": {
+          "200": 15449
+        },
+        "errors": 0
+      },
+      "postgres": {
+        "orders": 300,
+        "paid": 300,
+        "ready": 300,
+        "offered": 300,
+        "accepted": 300,
+        "delivered": 300,
+        "multiple_accepts": 0,
+        "expiries": 0,
+        "live": 0,
+        "order_overlaps": 0,
+        "slot_overlaps": 0,
+        "peak_simultaneous_reservations": 47,
+        "over_one_second": 4,
+        "over_three_seconds": 1,
+        "creation_span_s": 119.477,
+        "ready_span_s": 119.419,
+        "offer_seconds_p50_p95_p99_max": [
+          0.12331,
+          0.27632975,
+          1.78585707,
+          5.215577
+        ],
+        "overdue_jobs": 0
+      }
+    },
+    {
+      "start_utc": "20261227-155255",
+      "orders": 600,
+      "riders": 200,
+      "slots_per_rider": 2,
+      "center": [
+        30.47,
+        76.47
+      ],
+      "window_seconds": 120,
+      "client": {
+        "created_and_ready": 600,
+        "accepted": 600,
+        "submission_seconds": 119.8,
+        "ready_seconds": 120.58,
+        "drain_seconds": 16.5,
+        "elapsed_seconds": 137.09,
+        "delivered": 600,
+        "pings": 4667,
+        "observed_peak_per_rider": 2,
+        "observed_duplicate_accepts": 0,
+        "observed_capacity_violations": 0,
+        "ready_request_to_first_poll_seconds_p50": 0.712,
+        "ready_request_to_first_poll_seconds_p95": 1.701,
+        "sample_count": 600,
+        "http_statuses": {
+          "200": 31004
+        },
+        "errors": 0
+      },
+      "postgres": {
+        "orders": 600,
+        "paid": 600,
+        "ready": 600,
+        "offered": 600,
+        "accepted": 600,
+        "delivered": 600,
+        "multiple_accepts": 0,
+        "expiries": 0,
+        "live": 0,
+        "order_overlaps": 0,
+        "slot_overlaps": 0,
+        "peak_simultaneous_reservations": 85,
+        "over_one_second": 0,
+        "over_three_seconds": 0,
+        "creation_span_s": 119.738,
+        "ready_span_s": 119.729,
+        "offer_seconds_p50_p95_p99_max": [
+          0.111273,
+          0.15427195,
+          0.25871941,
+          0.839402
+        ],
+        "overdue_jobs": 0
+      }
+    }
+  ]
+}

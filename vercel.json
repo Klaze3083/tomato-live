@@ -1,6 +1,7 @@
 {
+  "devCommand": "uv run uvicorn main:app --host 127.0.0.1 --port $PORT",
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["bom1"],
+  "regions": ["dub1"],
   "functions": {
     "main.py": { "maxDuration": 300 }
   }

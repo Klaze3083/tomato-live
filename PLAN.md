@@ -4,7 +4,7 @@
 
 Aim to complete a paid order from creation to delivery on the public domain before adding optional features. The critical path is queue delivery, safe reservations and proof under contention.
 
-**What is included.** A FastAPI connectivity probe, a Vercel queue subscriber, a PostGIS setup script for the probe, documentation templates and three test clients. The business endpoints, their database migrations and the public deployment are still to be built. A successful probe only verifies the infrastructure path.
+**Build status.** The original plan follows. See PROGRESS.md for completed local checks and README.md for current setup. The production demo passed. See PROGRESS.md for the remaining checks.
 
 ## 1. Decide the deployment boundary
 

@@ -1,13 +1,13 @@
 # Submission walkthrough
 
-These are planning files and test clients. Copy the files you want into the new project after the brief unlocks. Review any existing files before merging. The server currently implements the deployment probe only. The competition endpoints still need to be built.
+The backend and local checks are implemented. See PROGRESS.md for evidence. Production is live at https://tomato-live-nine-theta.vercel.app/docs. See the verification log for outstanding checks.
 
 ## First commit
 
 - [ ] Confirm the public GitHub repository was created after the brief unlocked.
-- [ ] Include the ignore rules before creating any local credentials. Keep only empty values or safe defaults in `.env.example`.
+- [x] Include the ignore rules before creating any local credentials. Keep only empty values or safe defaults in `.env.example`.
 - [ ] Copy the exact required AI tool names from the full organizer contract if specified. No identifiers appear in the supplied excerpt. Track the required endpoint spelling in the OpenAPI document.
-- [ ] Log AI help from the start. Update the log with actual use and verification.
+- [x] Log AI help from the start. Update the log with actual use and verification.
 
 ## Before judging
 

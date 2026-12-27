@@ -16,3 +16,9 @@ dev = ["pytest", "pytest-asyncio", "httpx"]
 
 [[tool.vercel.subscribers]]
 entrypoint = "queues.probe"
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+
+[[tool.vercel.subscribers]]
+entrypoint = "queues.dispatch"

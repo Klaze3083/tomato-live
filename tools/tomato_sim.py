@@ -21,6 +21,7 @@ import http.client
 import json
 import math
 import os
+import ssl
 import sys
 import threading
 import time
@@ -64,6 +65,7 @@ class Run:
                 self.url.username or self.url.query or self.url.fragment):
             raise ValueError("Supply an HTTP(S) server base URL without credentials or query.")
         self.local = threading.local()
+        self.tls = ssl.create_default_context() if self.url.scheme == "https" else None
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.actors = {}
@@ -74,8 +76,10 @@ class Run:
         self.peak, self.double, self.over, self.pings = 0, 0, 0, 0
 
     def conn(self, timeout=10):
-        cls = http.client.HTTPSConnection if self.url.scheme == "https" else http.client.HTTPConnection
-        return cls(self.url.hostname, self.url.port, timeout=timeout)
+        if self.tls:
+            return http.client.HTTPSConnection(self.url.hostname, self.url.port,
+                                               timeout=timeout, context=self.tls)
+        return http.client.HTTPConnection(self.url.hostname, self.url.port, timeout=timeout)
 
     def call(self, path, token=None, body=None, *, headers=None, codes=(200, 201, 202, 204)):
         payload = encode(body) if body is not None and not isinstance(body, bytes) else body
@@ -306,7 +310,11 @@ class Run:
                     for i in range(count):
                         due = start + self.opts.seconds * i / count
                         time.sleep(max(0.0, due - time.monotonic()))
+                        if i and i % 50 == 0:
+                            print(f"Submitted {i} in {time.monotonic()-start:.1f}s, "
+                                  f"delivered {len(self.delivered)}", flush=True)
                         jobs.append(creators.submit(self.prepare, i))
+                    submitted = time.monotonic() - start
                     prepared = 0
                     for job in jobs:
                         try:
@@ -315,9 +323,11 @@ class Run:
                         except Exception as exc:
                             self.error(exc)
                     print(f"READY confirmed {prepared}/{count} in {time.monotonic()-start:.1f}s", flush=True)
-                end = time.monotonic() + self.opts.drain
+                ready_done = time.monotonic()
+                end = ready_done + self.opts.drain
                 while time.monotonic() < end and len(self.delivered) < prepared:
                     time.sleep(0.25)
+                drained = time.monotonic()
             finally:
                 self.stop.set()
             for worker in workers:
@@ -327,6 +337,10 @@ class Run:
             return round(seen[math.ceil(p * len(seen)) - 1], 3) if seen else None
         # These are client observations. Verify invariants independently in SQL.
         print(json.dumps({"created_and_ready": prepared, "accepted": len(self.winners),
+                          "submission_seconds": round(submitted, 2),
+                          "ready_seconds": round(ready_done - start, 2),
+                          "drain_seconds": round(drained - ready_done, 2),
+                          "elapsed_seconds": round(drained - start, 2),
                           "delivered": len(self.delivered), "pings": self.pings,
                           "observed_peak_per_rider": self.peak,
                           "observed_duplicate_accepts": self.double,
@@ -345,12 +359,16 @@ def main():
     p.add_argument("--demo", action="store_true", help="single order, timeout, late accept, tracking and support")
     p.add_argument("--orders", type=int, default=200)
     p.add_argument("--riders", type=int, default=100)
+    p.add_argument("--center", type=float, nargs=2, metavar=("LAT", "LNG"),
+                   help="Use a separate pickup area for each evaluation run")
     p.add_argument("--capacity", type=int, default=2)
     p.add_argument("--seconds", type=float, default=80, help="creation window in seconds")
     p.add_argument("--trip", type=float, default=12, help="seconds between pickup and delivery")
     p.add_argument("--poll", type=float, default=1, help="offer polling interval per rider in seconds")
     p.add_argument("--drain", type=float, default=90, help="extra time to complete orders")
     opts = p.parse_args()
+    if opts.center:
+        CENTER.update(lat=opts.center[0], lng=opts.center[1])
     if opts.demo:
         opts.orders, opts.riders = 1, 2
     if min(opts.orders, opts.riders, opts.capacity, opts.poll, opts.drain) <= 0 or min(opts.seconds, opts.trip) < 0:

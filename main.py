@@ -1,19 +1,46 @@
-"""Vercel connectivity probe. The hackathon business routes are separate milestones."""
 import asyncio
 import json
 import os
 import secrets
 import time
+from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import RedirectResponse, StreamingResponse
-from vercel.queue import send
 
-from db import connect
+from app import (
+    batches,
+    errors,
+    eval,
+    orders,
+    outbox,
+    payments,
+    riders,
+    support,
+    tracking,
+)
+from db import close_pool, connect
 from queues.probe import Probe, probes
+from queues.publisher import send
 
-app = FastAPI(title="Tomato Live", version="0.1.0", description="Infrastructure probe. Order API pending.")
+
+@asynccontextmanager
+async def lifespan(app):
+    yield
+    await close_pool()
+
+
+app = FastAPI(title="Tomato Live", version="0.1.0", lifespan=lifespan)
+errors.install(app)
+app.include_router(eval.router)
+app.include_router(orders.router)
+app.include_router(payments.router)
+app.include_router(outbox.router)
+app.include_router(riders.router)
+app.include_router(tracking.router)
+app.include_router(support.router)
+app.include_router(batches.router)
 
 
 @app.get("/", include_in_schema=False)
@@ -41,8 +68,10 @@ async def start():
         await conn.execute("INSERT INTO tomato.probes (id) VALUES (%s)", (probe_id,))
     for kind, delay in (("immediate", 0), ("delayed", 30)):
         await send(
-            probes, Probe(probe_id=probe_id, kind=kind),
-            delay=delay, idempotency_key=f"probe-{probe_id}-{kind}"
+            probes,
+            Probe(probe_id=probe_id, kind=kind),
+            delay=delay,
+            idempotency_key=f"probe-{probe_id}-{kind}",
         )
     return {"probe_id": str(probe_id)}
 
@@ -76,5 +105,8 @@ async def watch(probe_id: UUID):
             if snapshot is None:
                 return
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-store, no-transform"})
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store, no-transform"},
+    )

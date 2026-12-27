@@ -1,0 +1,9 @@
+.env
+.env.*
+secrets
+.venv
+local-results
+*.log
+.pytest_cache
+.ruff_cache
+__pycache__
