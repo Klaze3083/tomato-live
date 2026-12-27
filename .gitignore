@@ -1,0 +1,28 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+secrets/
+credentials*.json
+*service-account*.json
+# Generated files and test output
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+local-results/
+node_modules/
+dist/
+build/
+.DS_Store
+
+.vercel/

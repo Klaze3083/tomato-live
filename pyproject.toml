@@ -1,0 +1,18 @@
+[project]
+name = "tomato-live"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "fastapi>=0.135.0,<1",
+  "uvicorn[standard]",
+  "vercel-queue[typed]",
+  "psycopg[binary,pool]>=3.2,<4",
+  "pyjwt>=2.10,<3",
+  "openai",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "httpx"]
+
+[[tool.vercel.subscribers]]
+entrypoint = "queues.probe"
