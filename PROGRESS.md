@@ -101,3 +101,17 @@ Production checked 10/10 routes. A demo rejected an unpaid transition, forgery, 
 Ran three isolated five-order production scenarios. The oldest order received the sole offer in each. The first two had already assigned the oldest by the time the fifth dispatch ran. In the third, the fifth order retried after five seconds while the rider was online and the slot still free. The oldest order then claimed it. Cancelled all 15 test orders via their own restaurants. Reviewed secret scan matches in ignored .env files and the historic README variable list.
 
 Suggested commit — Prioritize older READY orders when nearby rider capacity is scarce
+
+## December 28, 2026 · M7 GPT-6 Luna integration
+
+Configured the Chat Completions request for Luna with reasoning disabled, required single-tool selection and a four-second deadline. The model cannot supply an order ID or override facts. An invalid tool, timeout or unavailable provider triggers the same authorized database reads through local question matching. Delay evidence remains available to administrators.
+
+All 35 tests passed against disposable PostGIS and the embedded queue SDK. SDK response fixtures exercised successful calls, malicious prose and invalid arguments. The first timeout test targeted the wrong HTTP transport and got HTTP 401 with a randomly generated test credential. Fixed the transport interception and restricted the test URL to loopback. Verified the serialized request, timeout fallback, ownership check before provider access, payment, offer expiry, stale GPS and unknown causes. The local demo passed 10/10 routes, reoffered at 30.3 seconds and completed with a database fallback answer. The new optional `--demo --require-model` checks both questions and fails if fallback occurs. The hosted result is recorded below.
+
+Suggested commit — Route customer support through GPT-6 Luna with verified order facts and delay evidence
+
+## December 28, 2026 · First hosted Luna check
+
+Set the production model to gpt-6-luna. The initial hosted check denied a different customer with HTTP 404. OpenAI returned HTTP 429 on the owner's delay question. The fallback read PLACED and PAYMENT_PENDING. Cancelled the test order using the customer API. A successful model call remains unverified. Added server-side logging of recognized provider limit codes to distinguish throttling from billing issues without logging provider response bodies. All 36 tests passed, including the simulated HTTP 429 diagnostic and redaction test.
+
+Suggested commit — Integrate GPT-6 Luna support with authorized order tools and verified fallback

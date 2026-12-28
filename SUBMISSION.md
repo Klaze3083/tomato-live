@@ -15,8 +15,10 @@
 ## Before judging
 
 - [ ] Confirm the public repo creation time of 27 December 2026 at 21:43:21 IST follows the official brief unlock.
-- [ ] Configure the production model and verify both support questions with `source=model`. The supplied brief specifies the questions and endpoint and leaves tool identifiers open. Current tools are `get_order_status` and `get_delay_reason`.
-- [ ] Publish the tested changes to GitHub when authorized. Confirm the linked build succeeds, the diagram renders on GitHub and a clean clone passes the tests. The CLI deployment currently includes changes beyond public main.
+- [x] Verify GPT-6 Luna request settings, strict tool selection, timeout fallback, order ownership and delay evidence locally.
+- [x] Configure GPT-6 Luna in Vercel production. The initial call returned HTTP 429. The endpoint answered through the database fallback.
+- [ ] Verify both questions return `source=model` with the [support demo](README.md#ai-support) and `--require-model` once provider access succeeds.
+- [ ] Confirm the linked build succeeds, the diagram renders on GitHub and a clean clone passes the tests.
 - [ ] Confirm the judging area has fresh actors and no conflicting work. Older orders can continue retrying after the simulator disconnects. Review those with their owner before any cleanup.
 
 ## Walkthrough

@@ -2,7 +2,7 @@
 
 FastAPI backend for paid orders, asynchronous rider dispatch, live tracking and support. [Architecture](ARCHITECTURE.md) · [Verification log and suggested commits](PROGRESS.md) · [Release checklist](SUBMISSION.md) · [Brief](BRIEF.md)
 
-**Production** — [Swagger UI](https://tomato-live-nine-theta.vercel.app/docs) · [OpenAPI](https://tomato-live-nine-theta.vercel.app/openapi.json) · [Health](https://tomato-live-nine-theta.vercel.app/health). The evaluation deployment uses Supabase PostGIS in Ireland, Vercel Queues and a protected recovery publisher. Model credentials are deferred. Support uses its database fallback.
+**Production** — [Swagger UI](https://tomato-live-nine-theta.vercel.app/docs) · [OpenAPI](https://tomato-live-nine-theta.vercel.app/openapi.json) · [Health](https://tomato-live-nine-theta.vercel.app/health). The evaluation deployment uses Supabase PostGIS in Ireland, Vercel Queues and a protected recovery publisher. The support endpoint reports how it selected the tool in `source`. See the [support checks](#ai-support) for live verification.
 
 ## Run on Ubuntu
 
@@ -23,7 +23,7 @@ Each invocation creates a disposable, loopback-only PostGIS container with gener
 ## Deployment and verification
 
 1. Create an isolated Supabase project. Use the SQL Editor or a direct session to run the four numbered files in `sql/` in order, once. PostGIS must be in `extensions`. Keep `tomato` out of the REST API. For a separately created runtime role, grant USAGE on schemas tomato and extensions, SELECT/INSERT/UPDATE on all tables in tomato and USAGE on its sequences. Do not grant DDL or access to Vault. Configure the transaction pooler URI with TLS as DATABASE_URL.
-2. Use [.env.example](.env.example) as a list of names. Keep actual settings private, use independent values per environment and redeploy after changes. Generate independent random values of at least 32 characters for JWT_SECRET and OUTBOX_RECOVERY_TOKEN. Use the supplied organizer value only for PAYMENT_WEBHOOK_SECRET. Enable EVAL_ENABLED only on isolated judging data. DISPATCH_RADIUS_M defaults to 5000. Set both OPENAI_API_KEY and OPENAI_MODEL for model-assisted support.
+2. Use [.env.example](.env.example) as a list of names. Keep actual settings private, use independent values per environment and redeploy after changes. Generate independent random values of at least 32 characters for JWT_SECRET and OUTBOX_RECOVERY_TOKEN. Use the supplied organizer value only for PAYMENT_WEBHOOK_SECRET. Enable EVAL_ENABLED only on isolated judging data. DISPATCH_RADIUS_M defaults to 5000. For GPT-6 Luna, set OPENAI_MODEL to `gpt-6-luna` and add OPENAI_API_KEY as a sensitive server variable.
 3. For separate local subscriber processes, export development settings and run `vercel dev --local --listen 127.0.0.1:3000` from a stable working directory. Use `vercel login` and `vercel link` when the account is ready. Check the correct project and FastAPI root before deploying. Keep the main.py entry point, subscriber declarations in pyproject.toml and no output directory override. Use `vercel deploy --prod` only after publication is authorized.
 4. Enable Cron and pg_net in Supabase. Add the matching recovery credential in Vault under `tomato_recovery_token`. Set the fixed HTTPS endpoint in [recovery.sql](sql/recovery.sql) and run as owner. It schedules a five-second check for unpublished jobs. Test the protected callback before judging. See [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart) and [Vercel Python Queues](https://vercel.com/docs/queues/python-sdk).
 5. Set BASE_URL to the evaluation origin. Supply PAYMENT_WEBHOOK_SECRET privately in the client shell. Use PROBE_TOKEN only for optional local diagnostics. Use an isolated evaluation database and a unique pickup area per load run. Stop old clients and isolate previous orders and riders so they cannot receive new offers.
@@ -71,9 +71,26 @@ For a payment send `{"id":"event-1","type":"payment.succeeded","data":{"order_id
 
 Failures use `{"error":{"code":"...","message":"..."}}`. Invalid auth returns 401, forbidden actions 403, hidden or unknown records 404, conflicts including replay 409, invalid bodies 422 and support quota exhaustion 429.
 
-**Support tools** — The supplied excerpt does not name tools. The implemented functions are `get_order_status` and `get_delay_reason`, both with empty model argument objects. The server binds order and customer before dispatching. The question is sent to the configured model. The response fields and answer come from database evidence. When unavailable, deterministic selection calls the same tools and returns source=fallback. Delay questions record PAYMENT_PENDING, STALE_GPS, OFFER_EXPIRED or UNKNOWN. Admin GET `/api/admin/delays` shows the latest 100 reports.
+## AI support
 
-**Bonuses** — Support allows ten questions per customer per calendar minute. Rider GET `/api/riders/{id}/batches` lists compatible same-restaurant pairs in delivery order. POST `/api/riders/{id}/batches/pickup` with an order_ids array of two IDs rechecks and picks up both atomically. Deliver separately. At five or more unmatched READY orders at a restaurant, workers compare each order's position by age to nearby free capacity. With five waiting orders and two slots, only the oldest two can claim them. With five slots, any of the five can proceed. Each eligible order still gets its nearest available rider.
+A customer can ask about their own order by sending `{"order_id":"<order UUID>","question":"Where is my order?"}` to `POST /api/support/ask` with their bearer token. The server checks ownership and the ten-request limit before contacting the provider. It passes the question with two fixed tool definitions. The order ID, rider and database records stay on the server. [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) uses Chat Completions with `reasoning_effort="none"`. The model chooses one tool with empty arguments. The server reads the data after that choice and renders the response.
+
+| Question | Expected tool | Evidence |
+|---|---|---|
+| Where is my order? | `get_order_status` | Current status, latest rider position and ETA when available. Stale GPS suppresses the ETA. |
+| Why is it late? | `get_delay_reason` | Current status and a reason code. A pending payment, expired unassigned offer or stale GPS can explain a wait. Otherwise the code is UNKNOWN. |
+
+The response includes `source=model` when the service accepts a model tool call. Missing configuration, a four-second timeout, provider errors or invalid calls trigger local selection with `source=fallback`. Both paths use the same database functions. Admin GET `/api/admin/delays` returns the latest 100 reports with the order version and evidence. The codes are PAYMENT_PENDING, OFFER_EXPIRED, STALE_GPS and UNKNOWN.
+
+For a deployed evaluation environment with paid calls enabled, use an isolated pickup point and supply PAYMENT_WEBHOOK_SECRET privately in the simulator shell. The demo requires both questions to return `source=model`, checks the assigned rider and ETA, and expects UNKNOWN after the expired offer has been replaced and the new rider has picked up. Provider charges can apply. If the demo falls back, inspect the Vercel runtime logs for `Support fallback`. The log includes the HTTP status and a recognized limit code when available.
+
+```sh
+python3 tools/tomato_sim.py --url "$BASE_URL" --demo --require-model --center 30.52 76.09
+```
+
+## Bonuses
+
+Support allows ten questions per customer per calendar minute. Rider GET `/api/riders/{id}/batches` lists compatible same-restaurant pairs in delivery order. POST `/api/riders/{id}/batches/pickup` with an order_ids array of two IDs rechecks and picks up both atomically. Deliver separately. At five or more unmatched READY orders at a restaurant, workers compare each order's position by age to nearby free capacity. With five waiting orders and two slots, only the oldest two can claim them. With five slots, any of the five can proceed. Each eligible order still gets its nearest available rider.
 
 ## Production verification
 
@@ -112,7 +129,7 @@ The [SQL audit](sql/benchmark.sql) checks intervals across the full assignment h
 | M4 / G1 | Duplicate delivery, one and two slot contention, locked late acceptance, cancellation, expiry, recovery |
 | M5 | SSE replay, authorization, stale GPS, changing ETA and terminal status |
 | M6 | Changed bytes, timestamp skew, wrong amount, replay, concurrent events and payment gate |
-| M7 | Both fallback tools and admin evidence verified. Live model call pending |
+| M7 | Verified tool schema, SDK timeout, authorization, GPS, assignment, all delay codes and admin evidence locally. Live Luna returned HTTP 429 on the first check. Model selection still needs verification |
 | G2 | 200, 300 and 600 orders delivered in production with zero SQL overlaps |
 | Bonuses | Detour rejection, atomic pickup race, surge priority under contention, retry timing and support quota tested |
 
@@ -134,6 +151,7 @@ Local loopback measurements with SDK embedded dispatch, PostgreSQL 17, PostGIS 3
 | Corrections and evidence | Codex fixed fixture teardown across AnyIO tasks, checked SDK subscriber registration, ran the local timing and overlap audits and updated documentation. The production deployment and load tests passed. Live model verification remains open |
 | Production benchmark | Codex added pickup isolation, timing measurements and a read-only SQL audit. Verified client results against database history for all three production runs |
 | December 28 release | Codex tuned the pool, disabled production diagnostics and added surge priority. Verified 23 tests, a local load run, a production delivery and three production surge cases |
+| AI support | Codex configured the Luna request, validated tool calls, tested provider timeout and order evidence, and added an opt-in model check to the demo |
 
 ## December 28 release checks
 

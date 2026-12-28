@@ -10,6 +10,8 @@ flowchart TD
     P[Signed payment webhook] --> B
     B --> C[Orders and payments]
     B --> D[Locations and support]
+    D -->|Authorized support question| L[GPT-6 Luna]
+    L -->|One tool name| D
     C --> F[(Supabase Postgres and PostGIS)]
     D --> F
     C -->|After commit| Q[Vercel Queues]
@@ -69,7 +71,7 @@ Authenticate before opening the stream. Read persisted status events and current
 
 Verify the webhook timestamp, HMAC-SHA256 signature over the exact raw bytes and event type before processing. Compare digests with a timing-safe library function. Validate the order and amount. Save the unique event ID and payment effect together. Keep the evaluation secret and JWT key separate.
 
-Bind the authenticated customer and order to read-only server tools. Let the model request the order snapshot and delay evidence. Render factual fields from tool output and return unknown when evidence is insufficient. The provided brief omits function names. The model selects get_order_status or get_delay_reason with empty arguments. The service executes the authorized read and stores delay evidence separately. On missing credentials, invalid selection or provider failure it selects by question text. The quota is ten questions per customer per calendar minute.
+Bind the authenticated customer and order to read-only server tools. Let the model request the order snapshot and delay evidence. Render factual fields from tool output and return unknown when evidence is insufficient. After the ownership and quota transaction commits, the server sends the question and fixed tool definitions to GPT-6 Luna. Chat Completions requires `reasoning_effort="none"` for Luna function calling. The server accepts one completed call to get_order_status or get_delay_reason with an empty argument object. It ignores model prose and binds the original authorized identity and order. The provider deadline is four seconds, with zero retries and no database connection held while waiting. The service executes the authorized read and stores delay evidence separately. On missing credentials, invalid selection or provider failure it selects by question text. The quota is ten questions per customer per calendar minute.
 
 ## Recovery, demand and batching
 

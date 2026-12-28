@@ -244,16 +244,34 @@ class Run:
             position = {k: round(origin[k] + progress * (dest[k] - origin[k]), 6)
                         for k in ("lat", "lng")}
             self.call(f"/api/riders/{won['id']}/location", won["token"], position)
-        answer = self.call("/api/support/ask", customer,
-                           {"order_id": oid, "question": "Where is my order?"})
-        print("  Support", str(answer)[:450], flush=True)
-        self.status(oid, won["token"], "DELIVERED")
+        try:
+            self.check_support(oid, customer, won["id"])
+        finally:
+            self.status(oid, won["token"], "DELIVERED")
         time.sleep(1)
         if self.call(f"/api/orders/{oid}", customer)["status"] != "DELIVERED":
             raise ValueError("The final order status was not DELIVERED")
         if not self.sse_seen or self.errors:
             raise ValueError("Check SSE stream and errors")
-        print("DELIVERED. Inspect event content and compare the support answer with the order.")
+        print("DELIVERED. Support matched the assigned order.")
+
+    def check_support(self, oid, customer, rider_id):
+        questions = [("Where is my order?", "get_order_status")]
+        if self.opts.require_model:
+            questions.append(("Why is it late?", "get_delay_reason"))
+        for question, tool in questions:
+            answer = self.call("/api/support/ask", customer, {"order_id": oid, "question": question})
+            order = answer["order"]
+            print("  Support", answer["source"], answer["tool"], answer["answer"], flush=True)
+            if self.opts.require_model and answer["source"] != "model":
+                raise ValueError("Model selection unavailable. Check support fallback logs.")
+            if answer["tool"] != tool or order["id"] != oid or order["status"] != "PICKED_UP":
+                raise ValueError("Support returned the wrong tool, order or status")
+            if order["rider_id"] != rider_id or order["eta_seconds"] is None:
+                raise ValueError("Support missed the assigned rider or current ETA")
+            # The expired offer was replaced. This rider just pinged and picked up.
+            if tool == "get_delay_reason" and answer["delay_code"] != "UNKNOWN":
+                raise ValueError("Unexpected delay reason after reassignment")
 
     def ride(self, i, rider):
         trips = {}
@@ -357,6 +375,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--url", default="http://localhost:8080")
     p.add_argument("--demo", action="store_true", help="single order, timeout, late accept, tracking and support")
+    p.add_argument("--require-model", action="store_true",
+                   help="Check both demo support questions and fail on fallback. API charges may apply.")
     p.add_argument("--orders", type=int, default=200)
     p.add_argument("--riders", type=int, default=100)
     p.add_argument("--center", type=float, nargs=2, metavar=("LAT", "LNG"),
@@ -367,6 +387,8 @@ def main():
     p.add_argument("--poll", type=float, default=1, help="offer polling interval per rider in seconds")
     p.add_argument("--drain", type=float, default=90, help="extra time to complete orders")
     opts = p.parse_args()
+    if opts.require_model and not opts.demo:
+        p.error("--require-model needs --demo")
     if opts.center:
         CENTER.update(lat=opts.center[0], lng=opts.center[1])
     if opts.demo:
