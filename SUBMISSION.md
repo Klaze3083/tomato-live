@@ -1,24 +1,31 @@
 # Submission walkthrough
 
-The backend and local checks are implemented. See PROGRESS.md for evidence. Production is live at https://tomato-live-nine-theta.vercel.app/docs. See the verification log for outstanding checks.
+[Public API](https://tomato-live-nine-theta.vercel.app) · [Swagger](https://tomato-live-nine-theta.vercel.app/docs) · [GitHub](https://github.com/Klaze3083/tomato-live) · [Verification log](PROGRESS.md)
 
-## First commit
+## Verified
 
-- [ ] Confirm the public GitHub repository was created after the brief unlocked.
-- [x] Include the ignore rules before creating any local credentials. Keep only empty values or safe defaults in `.env.example`.
-- [ ] Copy the exact required AI tool names from the full organizer contract if specified. No identifiers appear in the supplied excerpt. Track the required endpoint spelling in the OpenAPI document.
-- [x] Log AI help from the start. Update the log with actual use and verification.
+- [x] Production runs on Vercel and Supabase. Authenticated recovery runs through Supabase Cron and pg_net. Development machines can be offline.
+- [x] Open public Swagger without a session, load its assets and create evaluation actors. The route checker found all ten endpoints.
+- [x] Validate payment signatures, replay rejection, actor ownership, idempotency, expiry, delivery and live tracking with isolated evaluation actors. A 240.6-second stream reconnect recovered a missed cancellation through Last-Event-ID in the December 27 audit.
+- [x] Verify the 200-, 300- and 600-order production runs against database history. The new pool and dispatch rules also passed a 300-order local run. See README.md for timings and scope.
+- [x] Remove PROBE_TOKEN from production, redeploy and verify both probe endpoints return 404. Retain local diagnostics.
+- [x] Verify the earlier public checkout from a clean clone. Review the secret scans. The local findings belong to ignored environment files. The history match is a list of variable names in an earlier README.
+- [x] Document setup, generated test logins, feature status, architecture, decisions, AI use and known limits.
 
 ## Before judging
 
-- [ ] Use a fresh test environment. Set the evaluation flag and the required webhook secret in the host settings. Keep real credentials separate.
-- [ ] Verify the public URL and /docs in a private window without a session on the host. Confirm the Swagger assets load and new actors can be created.
-- [ ] Run the route checker from the README. Other stacks can pass `--schema /path/to/schema.json`. Test actual request bodies, auth and responses separately.
-- [ ] Run the demo and load scripts in isolated test environments. Review the simulator assumptions first. Confirm movement, updated ETA, rejection of late acceptance and correct support answers in actual data.
-- [ ] Verify the README from a clean clone. Include setup, environment variable names, fresh test logins, evidence for each feature, unfinished items and the AI usage log.
-- [ ] Match ARCHITECTURE.md to the running implementation. Render the diagram on GitHub and check the data model and trade-offs.
-- [ ] Check the working tree and all accessible Git history for secrets. Review scan results manually. If anything leaked, rotate it and remove it from the repository and its history before submission.
-- [ ] Confirm the production URL, subscriber delivery and tracking reconnect work. Remove PROBE_TOKEN, redeploy and verify the probe is disabled. Remove template instructions and replace all placeholders.
+- [ ] Confirm the public repo creation time of 27 December 2026 at 21:43:21 IST follows the official brief unlock.
+- [ ] Configure the production model and verify both support questions with `source=model`. The supplied brief specifies the questions and endpoint and leaves tool identifiers open. Current tools are `get_order_status` and `get_delay_reason`.
+- [ ] Publish the tested changes to GitHub when authorized. Confirm the linked build succeeds, the diagram renders on GitHub and a clean clone passes the tests. The CLI deployment currently includes changes beyond public main.
+- [ ] Confirm the judging area has fresh actors and no conflicting work. Older orders can continue retrying after the simulator disconnects. Review those with their owner before any cleanup.
+
+## Walkthrough
+
+1. Create fresh actors. Submit a paid order and show the READY outbox insert and the queue subscriber.
+2. Show the two partial unique indexes in sql/003_orders.sql and physical capacity slots. Explain the surge rule using five waiting orders and one rider slot.
+3. Let an offer expire. Show the late HTTP 409 and the replacement rider accepting. Explain the database clock check after lock acquisition.
+4. Move the rider, compare SSE and support with order data, and deliver. Explain the indexed location upsert and 60-second freshness rule.
+5. Show the original production load report and the local regression run. Explain how polling contributes to the time the client observes.
 
 ## Suggested secret checks
 

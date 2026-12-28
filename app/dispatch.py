@@ -6,72 +6,103 @@ from app.orders import event, locked
 from app.outbox import publish
 from db import connect, one
 
+SURGE_THRESHOLD = 5
 
-async def nearest(conn, order):
+
+async def backlog(conn, order):
+    return await one(
+        conn,
+        """
+        SELECT count(*) AS demand,
+               count(*) FILTER (
+                   WHERE (o.ready_at,o.id)<(%(ready_at)s,%(id)s)
+               ) AS ahead
+        FROM orders o
+        WHERE o.restaurant_id=%(restaurant_id)s AND o.status='READY'
+          AND NOT EXISTS (
+              SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.state IN ('PENDING','ACCEPTED')
+          )
+        """,
+        order,
+    )
+
+
+async def nearest(conn, order, slots_for_older_orders):
     # Untried riders first. After exhaustion rotate least-recently-tried first.
     # Lock a physical slot, then recheck under a new READ COMMITTED snapshot.
     return await one(
         conn,
         """
+        WITH available AS (
+            SELECT s.rider_id,s.slot_no,l.position,r.pickup
+            FROM restaurants r
+            JOIN rider_locations l ON ST_DWithin(l.position,r.pickup,%(radius)s)
+            JOIN rider_slots s ON s.rider_id=l.rider_id
+            WHERE r.actor_id=%(restaurant_id)s
+              AND l.seen_at>statement_timestamp()-interval '60 seconds'
+              AND NOT EXISTS (
+                  SELECT 1 FROM offers o WHERE o.rider_id=s.rider_id AND o.slot_no=s.slot_no
+                  AND o.state IN ('PENDING','ACCEPTED')
+              )
+        )
         SELECT s.rider_id,s.slot_no
-        FROM restaurants r
-        JOIN rider_locations l ON ST_DWithin(l.position,r.pickup,%s)
-        JOIN rider_slots s ON s.rider_id=l.rider_id
+        FROM available a
+        JOIN rider_slots s USING (rider_id,slot_no)
         LEFT JOIN LATERAL (
             SELECT max(created_at) tried FROM offers
-            WHERE order_id=%s AND rider_id=l.rider_id
+            WHERE order_id=%(id)s AND rider_id=a.rider_id
         ) history ON true
-        WHERE r.actor_id=%s AND l.seen_at>statement_timestamp()-interval '60 seconds'
-        AND NOT EXISTS (
-            SELECT 1 FROM offers o WHERE o.rider_id=s.rider_id AND o.slot_no=s.slot_no
-            AND o.state IN ('PENDING','ACCEPTED')
-        )
-        ORDER BY tried NULLS FIRST, ST_Distance(l.position,r.pickup),s.rider_id,s.slot_no
+        -- Leave capacity for older orders only when supply is scarce.
+        WHERE %(ahead)s=0 OR EXISTS (SELECT 1 FROM available OFFSET %(ahead)s)
+        ORDER BY tried NULLS FIRST, ST_Distance(a.position,a.pickup),s.rider_id,s.slot_no
         LIMIT 1 FOR UPDATE OF s SKIP LOCKED
     """,
-        (int(os.getenv("DISPATCH_RADIUS_M", "5000")), order["id"], order["restaurant_id"]),
+        {
+            "radius": int(os.getenv("DISPATCH_RADIUS_M", "5000")),
+            "id": order["id"],
+            "restaurant_id": order["restaurant_id"],
+            "ahead": slots_for_older_orders,
+        },
     )
 
 
-async def schedule(conn, oid, offer=None):
-    if offer:
-        return await one(
-            conn,
-            """
-            INSERT INTO outbox(order_id,offer_id,due_at) VALUES (%s,%s,%s) RETURNING id
-        """,
-            (oid, offer["id"], offer["expires_at"]),
-        )
-    # Under local supply pressure, give the oldest waiting orders more
-    # frequent chances at released slots. Never widen the allowed radius.
+async def schedule_expiry(conn, oid, offer):
     return await one(
         conn,
         """
-        WITH waiting AS (
-            SELECT o.id, row_number() OVER (ORDER BY o.ready_at,o.id) AS priority,
-                   count(*) OVER () AS demand
-            FROM orders o
-            WHERE o.restaurant_id=(SELECT restaurant_id FROM orders WHERE id=%s)
-              AND o.status='READY' AND NOT EXISTS (
-                SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.state IN ('PENDING','ACCEPTED')
-              )
-        )
+        INSERT INTO outbox(order_id,offer_id,due_at) VALUES (%s,%s,%s) RETURNING id
+        """,
+        (oid, offer["id"], offer["expires_at"]),
+    )
+
+
+async def schedule_retry(conn, oid, waiting):
+    delay = 3
+    if waiting["demand"] >= SURGE_THRESHOLD:
+        delay = 1 if waiting["ahead"] < 3 else 5
+    return await one(
+        conn,
+        """
         INSERT INTO outbox(order_id,due_at)
-        SELECT id,clock_timestamp()+CASE
-            WHEN demand<5 THEN interval '3 seconds'
-            WHEN priority<=3 THEN interval '1 second'
-            ELSE interval '5 seconds' END
-        FROM waiting WHERE id=%s RETURNING id
-    """,
-        (oid, oid),
+        VALUES (%s,clock_timestamp()+%s*interval '1 second') RETURNING id
+        """,
+        (oid, delay),
     )
 
 
 async def match(conn, order):
     oid = order["id"]
-    slot = await nearest(conn, order)
+    # Dispatchers at this pickup make decisions one at a time. Restaurant
+    # foreign-key checks can still proceed, and other pickups lock independently.
+    await conn.execute(
+        "SELECT 1 FROM restaurants WHERE actor_id=%s FOR NO KEY UPDATE",
+        (order["restaurant_id"],),
+    )
+    waiting = await backlog(conn, order)
+    surge = waiting["demand"] >= SURGE_THRESHOLD
+    slot = await nearest(conn, order, waiting["ahead"] if surge else 0)
     if not slot:
-        return await schedule(conn, oid)
+        return await schedule_retry(conn, oid, waiting)
     rider = slot["rider_id"]
     offer = await one(
         conn,
@@ -92,7 +123,8 @@ async def match(conn, order):
     )
     if offer:
         await event(conn, oid, "OFFERED", rider)
-    return await schedule(conn, oid, offer)
+        return await schedule_expiry(conn, oid, offer)
+    return await schedule_retry(conn, oid, waiting)
 
 
 async def process(conn, job_id):
@@ -123,7 +155,7 @@ async def process(conn, job_id):
             (live["id"],),
         )
         if not expired:
-            return await schedule(conn, oid, live)
+            return await schedule_expiry(conn, oid, live)
         await event(conn, oid, "EXPIRED", expired["rider_id"])
     elif live:
         return

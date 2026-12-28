@@ -23,21 +23,20 @@ Each invocation creates a disposable, loopback-only PostGIS container with gener
 ## Deployment and verification
 
 1. Create an isolated Supabase project. Use the SQL Editor or a direct session to run the four numbered files in `sql/` in order, once. PostGIS must be in `extensions`. Keep `tomato` out of the REST API. For a separately created runtime role, grant USAGE on schemas tomato and extensions, SELECT/INSERT/UPDATE on all tables in tomato and USAGE on its sequences. Do not grant DDL or access to Vault. Configure the transaction pooler URI with TLS as DATABASE_URL.
-2. Use [.env.example](.env.example) as a list of names. Keep actual settings private, use independent values per environment and redeploy after changes. Generate independent random values of at least 32 characters for JWT_SECRET, OUTBOX_RECOVERY_TOKEN and temporary PROBE_TOKEN. Use the supplied organizer value only for PAYMENT_WEBHOOK_SECRET. Enable EVAL_ENABLED only on isolated judging data. DISPATCH_RADIUS_M defaults to 5000. Set both OPENAI_API_KEY and OPENAI_MODEL for model-assisted support.
+2. Use [.env.example](.env.example) as a list of names. Keep actual settings private, use independent values per environment and redeploy after changes. Generate independent random values of at least 32 characters for JWT_SECRET and OUTBOX_RECOVERY_TOKEN. Use the supplied organizer value only for PAYMENT_WEBHOOK_SECRET. Enable EVAL_ENABLED only on isolated judging data. DISPATCH_RADIUS_M defaults to 5000. Set both OPENAI_API_KEY and OPENAI_MODEL for model-assisted support.
 3. For separate local subscriber processes, export development settings and run `vercel dev --local --listen 127.0.0.1:3000` from a stable working directory. Use `vercel login` and `vercel link` when the account is ready. Check the correct project and FastAPI root before deploying. Keep the main.py entry point, subscriber declarations in pyproject.toml and no output directory override. Use `vercel deploy --prod` only after publication is authorized.
 4. Enable Cron and pg_net in Supabase. Add the matching recovery credential in Vault under `tomato_recovery_token`. Set the fixed HTTPS endpoint in [recovery.sql](sql/recovery.sql) and run as owner. It schedules a five-second check for unpublished jobs. Test the protected callback before judging. See [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart) and [Vercel Python Queues](https://vercel.com/docs/queues/python-sdk).
-5. Set BASE_URL to the evaluation origin. Supply PROBE_TOKEN and PAYMENT_WEBHOOK_SECRET privately in the client shell. Use an isolated evaluation database and a unique pickup area per load run. Stop old clients and isolate previous orders and riders so they cannot receive new offers.
+5. Set BASE_URL to the evaluation origin. Supply PAYMENT_WEBHOOK_SECRET privately in the client shell. Use PROBE_TOKEN only for optional local diagnostics. Use an isolated evaluation database and a unique pickup area per load run. Stop old clients and isolate previous orders and riders so they cannot receive new offers.
 
 ```sh
 export BASE_URL=http://127.0.0.1:3000
 curl -fsS "$BASE_URL/health"
 python3 tools/check_contract.py "$BASE_URL"
-python3 tools/probe.py "$BASE_URL"
 python3 tools/tomato_sim.py --url "$BASE_URL" --demo
 python3 tools/tomato_sim.py --url "$BASE_URL" --orders 300 --riders 100 --seconds 120
 ```
 
-Repeat against the stable HTTPS production domain. Check Swagger in a private browser and bearer-authenticated SSE reconnect across function renewal. Confirm separate immediate and delayed probe receipts. Remove PROBE_TOKEN and redeploy, then verify 404 on the probe. Keep deployments with outstanding jobs available until drained.
+Repeat against the stable HTTPS production domain. Check Swagger in a private browser and bearer-authenticated SSE reconnect across function renewal. Production disables both probe endpoints. Check that POST /_probe/start returns 404. Keep deployments with outstanding jobs available until drained.
 
 ## Test logins and contract
 
@@ -74,13 +73,15 @@ Failures use `{"error":{"code":"...","message":"..."}}`. Invalid auth returns 40
 
 **Support tools** — The supplied excerpt does not name tools. The implemented functions are `get_order_status` and `get_delay_reason`, both with empty model argument objects. The server binds order and customer before dispatching. The question is sent to the configured model. The response fields and answer come from database evidence. When unavailable, deterministic selection calls the same tools and returns source=fallback. Delay questions record PAYMENT_PENDING, STALE_GPS, OFFER_EXPIRED or UNKNOWN. Admin GET `/api/admin/delays` shows the latest 100 reports.
 
-**Bonuses** — Support allows ten questions per customer per calendar minute. Rider GET `/api/riders/{id}/batches` lists compatible same-restaurant pairs in delivery order. POST `/api/riders/{id}/batches/pickup` with an order_ids array of two IDs rechecks and picks up both atomically. Deliver separately. Retry frequency adapts to the number of unmatched READY orders at the restaurant.
+**Bonuses** — Support allows ten questions per customer per calendar minute. Rider GET `/api/riders/{id}/batches` lists compatible same-restaurant pairs in delivery order. POST `/api/riders/{id}/batches/pickup` with an order_ids array of two IDs rechecks and picks up both atomically. Deliver separately. At five or more unmatched READY orders at a restaurant, workers compare each order's position by age to nearby free capacity. With five waiting orders and two slots, only the oldest two can claim them. With five slots, any of the five can proceed. Each eligible order still gets its nearest available rider.
 
 ## Production verification
 
 Unauthenticated requests to the production root reached Swagger, health returned HTTP 200, and the route checker passed 10/10. A paid demo order in Dublin received a first offer 0.825 s after READY by database timestamps. The client saw a replacement at 32.0 s from the READY request. The expired offer returned 409, the second rider accepted and delivered, and SSE reached DELIVERED. A forged payment returned 401 and replay returned 409. Twenty concurrent creates using one key returned a single ID. A different customer received 404 for read and stream. Reconnect replayed a missed status before the refreshed snapshot. These are individual checks.
 
 ### Production load measurements
+
+These runs predate the smaller connection pools and surge priority rule. A later 1,500-order attempt with 500 riders hit the Supabase 200-client limit and stopped early. Only 13 deliveries completed during that attempt. Exclude simulator cleanup events from delivery counts.
 
 These runs used the public domain, Supabase PostgreSQL and Vercel Queues. See [aggregate client and SQL measurements](evidence/production-load.json). Each run used a different pickup area and fresh evaluation actors. Riders had two slots, polled after a one-second sleep and sent GPS updates about every five seconds. They picked up orders after about two seconds and delivered about twelve seconds later. Each run used 100 customers and five restaurants.
 
@@ -113,7 +114,7 @@ The [SQL audit](sql/benchmark.sql) checks intervals across the full assignment h
 | M6 | Changed bytes, timestamp skew, wrong amount, replay, concurrent events and payment gate |
 | M7 | Both fallback tools and admin evidence verified. Live model call pending |
 | G2 | 200, 300 and 600 orders delivered in production with zero SQL overlaps |
-| Bonuses | Detour rejection, atomic pickup race, demand-based retry timing and support quota tested |
+| Bonuses | Detour rejection, atomic pickup race, surge priority under contention, retry timing and support quota tested |
 
 Local loopback measurements with SDK embedded dispatch, PostgreSQL 17, PostGIS 3.5, 100 moving riders and two slots each. Trips release capacity during the run. The first-offer SQL metric uses row creation time and excludes commit latency. The HTTP metric includes polling. Neither predicts hosted performance.
 
@@ -122,7 +123,7 @@ Local loopback measurements with SDK embedded dispatch, PostgreSQL 17, PostGIS 3
 | 200 | 79.6 s | 200 | 1,900 | 0 | 0 / 0 | 7.8 / 13.5 ms | 642 / 977 ms |
 | 300 | 119.6 s | 300 | 2,700 | 0 | 0 / 0 | 7.5 / 12.1 ms | 673 / 990 ms |
 
-**Vercel CLI cross-check** — With the explicit Uvicorn development command, the local CLI delivered 300/300 orders via separate queue subscribers in the 120-second creation scenario. SQL overlaps were 0/0. SQL timing was 7.0/10.5 ms and polling 677/1,004 ms at p50/p95. The CLI demo observed a second offer at 30.9 s, 409 on late acceptance and a terminal SSE frame. The final disposable database suite passed 18 tests.
+**Vercel CLI cross-check** — With the explicit Uvicorn development command, the local CLI delivered 300/300 orders via separate queue subscribers in the 120-second creation scenario. SQL overlaps were 0/0. SQL timing was 7.0/10.5 ms and polling 677/1,004 ms at p50/p95. The CLI demo observed a second offer at 30.9 s, 409 on late acceptance and a terminal SSE frame. The original disposable database suite passed 18 tests.
 
 ## AI usage log
 
@@ -132,3 +133,10 @@ Local loopback measurements with SDK embedded dispatch, PostgreSQL 17, PostGIS 3
 | Implementation | Codex implemented FastAPI modules, schema, queue handlers, SSE, support and bonuses following the milestone request. PostgreSQL integration tests and simulator runs checked the behavior |
 | Corrections and evidence | Codex fixed fixture teardown across AnyIO tasks, checked SDK subscriber registration, ran the local timing and overlap audits and updated documentation. The production deployment and load tests passed. Live model verification remains open |
 | Production benchmark | Codex added pickup isolation, timing measurements and a read-only SQL audit. Verified client results against database history for all three production runs |
+| December 28 release | Codex tuned the pool, disabled production diagnostics and added surge priority. Verified 23 tests, a local load run, a production delivery and three production surge cases |
+
+## December 28 release checks
+
+The production API, dispatch subscriber and tracking run on Vercel. Supabase stores state and schedules outbox recovery. A developer laptop is needed only for local development or a simulator running there.
+
+All 23 tests passed. With the new pool and surge rules, a local PostGIS run delivered 300/300 orders with 100 riders, 18,175 successful HTTP requests and zero reservation overlaps. SQL p95 time to first offer was 31.58 ms. The production demo completed delivery after expiry and reassignment. In a separate production test, the newest of five orders yielded an available slot to the oldest. See [the progress log](PROGRESS.md) for the timing and test conditions.

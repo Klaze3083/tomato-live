@@ -2,7 +2,7 @@ from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import OperationalError
-from psycopg_pool import PoolTimeout
+from psycopg_pool import PoolTimeout, TooManyRequests
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
@@ -36,5 +36,5 @@ async def unavailable(request, exc):
 def install(app):
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid)
-    for error in (OperationalError, PoolTimeout):
+    for error in (OperationalError, PoolTimeout, TooManyRequests):
         app.add_exception_handler(error, unavailable)

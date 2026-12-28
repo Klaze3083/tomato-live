@@ -13,6 +13,16 @@ from tools.tomato_sim import CENTER
 pytestmark = pytest.mark.asyncio
 
 
+async def test_production_probe_disabled_even_with_matching_token(client, monkeypatch):
+    token = uuid4().hex
+    monkeypatch.setenv("PROBE_TOKEN", token)
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    headers = {"Authorization": "Bearer " + token}
+    assert (await client.post("/_probe/start", headers=headers)).status_code == 404
+    async with connect() as conn:
+        assert not await one(conn, "SELECT id FROM probes")
+
+
 async def test_actors(client, monkeypatch):
     url = "/api/eval/actors"
     assert (await client.post(url, json=dict(near=CENTER, admins=1))).status_code == 422

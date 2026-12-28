@@ -81,3 +81,23 @@ At twice the order and rider counts, 600 orders with 200 moving riders were subm
 The separate G2 run submitted 200 orders with 100 riders in 79.60 s. All 200 reached READY by 80.39 s and finished by 97.65 s. All 10,974 responses returned 200. SQL p50/p95 was 114/171 ms with zero duplicate acceptances, overlaps, expiries or overdue jobs. The 300-order baseline outlier had one initial job processed at 1.837 s and a retry processed at 5.207 s after READY. The database records do not identify why the first attempt did not reserve a slot.
 
 Suggested commit — Record production dispatch benchmarks and audit reservations by simulator pickup area
+
+## December 28, 2026 · Production cleanup and connection management
+
+Removed PROBE_TOKEN from the linked Vercel production settings and verified its absence. Production also rejects probe requests with a matching token in the regression test. Local diagnostics remain available. Deployed the tested workspace to the stable production alias via the CLI. Public main still needs the changes before a future Git deployment. Both probe endpoints returned 404. Supabase Cron was active with a successful recovery check. Three older orders were retrying and four reservations were accepted before deployment, with no fresh riders. Preserved those records.
+
+The previous 1,500-order stress attempt hit the 200-client limit. Reduced each event loop's pool from eight connections to two and idle setting from 30 to 10 seconds. Limit waiters to 64 and return the common 503 envelope on overflow. A PostGIS regression test held both connections, verified the 65th waiter received 503 and confirmed normal service resumed after release. Total connections still depend on the number of active runtimes. Fivefold production capacity remains unverified.
+
+Suggested commit — Bound database concurrency and disable the production probe
+
+## December 28, 2026 · Surge-aware dispatch and verification
+
+At five unmatched READY orders per restaurant, only orders within available capacity by age may claim a slot. Serialize matching per restaurant, recompute the backlog after locking, and retain the nearest eligible rider search. A busy pickup can now queue short competing transactions. Tests cover one versus five slots, ten jobs competing for two slots in reverse order, retry delays and the existing race cases.
+
+All 23 tests passed on disposable PostGIS. A fresh embedded-queue run with 300 orders, 100 riders and two slots per rider confirmed READY in 119.65 seconds and delivered 300 in 134.90 seconds. All 18,175 requests returned 200. SQL found zero order or slot overlaps. Server READY-to-offer p50/p95 were 20.43/31.58 ms. Polling p50/p95 were 674/996 ms.
+
+Production checked 10/10 routes. A demo rejected an unpaid transition, forgery, replay and late acceptance. The client observed a replacement 34.2 seconds after the READY request. The rider accepted, picked up and delivered. SSE showed ETA 14, 8 and 0 seconds. Support used the database fallback. The earlier full-length renewal test reconnected after 240.6 seconds and replayed a missed cancellation.
+
+Ran three isolated five-order production scenarios. The oldest order received the sole offer in each. The first two had already assigned the oldest by the time the fifth dispatch ran. In the third, the fifth order retried after five seconds while the rider was online and the slot still free. The oldest order then claimed it. Cancelled all 15 test orders via their own restaurants. Reviewed secret scan matches in ignored .env files and the historic README variable list.
+
+Suggested commit — Prioritize older READY orders when nearby rider capacity is scarce

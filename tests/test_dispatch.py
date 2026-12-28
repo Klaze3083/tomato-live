@@ -56,8 +56,9 @@ async def jobs(count):
             """
             WITH customer AS (SELECT id FROM actors WHERE role='customer' LIMIT 1),
                  new_orders AS (
-                INSERT INTO orders(customer_id,restaurant_id,idempotency_key,request,destination,total,status,paid)
-                SELECT id,actor_id,i::text,'{}',pickup,100,'READY',true
+                INSERT INTO orders(customer_id,restaurant_id,idempotency_key,request,destination,total,status,paid,ready_at)
+                SELECT id,actor_id,i::text,'{}',pickup,100,'READY',true,
+                       statement_timestamp()+i*interval '1 microsecond'
                 FROM customer,restaurants,generate_series(1,%s) i RETURNING id
             )
             INSERT INTO outbox(order_id) SELECT id FROM new_orders RETURNING id,order_id
@@ -136,11 +137,54 @@ async def test_outside_radius_and_surge(client):
         delays = await rows(
             conn,
             """
-            SELECT round(extract(epoch FROM due_at-created_at))::int AS seconds
-            FROM outbox WHERE processed_at IS NULL ORDER BY order_id
+            SELECT round(extract(epoch FROM j.due_at-j.created_at))::int AS seconds
+            FROM outbox j JOIN orders o ON o.id=j.order_id
+            WHERE j.processed_at IS NULL ORDER BY o.ready_at,o.id
         """,
         )
         assert [d["seconds"] for d in delays] == [1, 1, 1, 5, 5, 5]
+
+
+@pytest.mark.parametrize("capacity", [1, 5])
+async def test_surge_matches_scarce_slots_to_older_orders(client, capacity):
+    actors = await seed(client, restaurants=1, riders=1, rider_capacity=capacity)
+    rider = actors["riders"][0]
+    await ping(client, rider)
+    await jobs(5)
+    async with connect() as conn:
+        pending = await rows(
+            conn,
+            """
+            SELECT j.id,j.order_id FROM outbox j JOIN orders o ON o.id=j.order_id
+            ORDER BY o.ready_at,o.id
+            """,
+        )
+    oldest, *newer = pending
+    await worker(newer[-1]["id"])
+    async with connect() as conn:
+        offers = await rows(conn, "SELECT order_id FROM offers")
+    assert offers == ([{"order_id": newer[-1]["order_id"]}] if capacity == 5 else [])
+    await worker(oldest["id"])
+    async with connect() as conn:
+        assert await one(conn, "SELECT id FROM offers WHERE order_id=%s", (oldest["order_id"],))
+
+
+async def test_surge_racing_jobs_preserve_two_oldest_slots(client):
+    actors = await seed(client, restaurants=1, riders=1, rider_capacity=2)
+    await ping(client, actors["riders"][0])
+    await jobs(10)
+    async with connect() as conn:
+        pending = await rows(
+            conn,
+            """
+            SELECT j.id,j.order_id FROM outbox j JOIN orders o ON o.id=j.order_id
+            ORDER BY o.ready_at,o.id
+            """,
+        )
+    await asyncio.gather(*(worker(job["id"]) for job in reversed(pending)))
+    async with connect() as conn:
+        offers = await rows(conn, "SELECT order_id FROM offers")
+    assert {o["order_id"] for o in offers} == {o["order_id"] for o in pending[:2]}
 
 
 async def test_accept_vs_cancel(client, queue):

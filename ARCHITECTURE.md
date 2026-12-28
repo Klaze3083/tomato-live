@@ -1,6 +1,6 @@
 # Tomato Live architecture
 
-Production runs in Dublin with Supabase in eu-west-1. See PROGRESS.md for hosted checks. The FastAPI app and the two queue entry points share database code. Each event loop opens a lazy pool with at most eight connections. Transactions disable prepared statements and use SET LOCAL search_path for the Supabase transaction pooler.
+Production runs in Dublin with Supabase in eu-west-1. See PROGRESS.md for hosted checks. The FastAPI app and the two queue entry points share database code. Each event loop opens a lazy pool with up to two connections, a ten-second idle setting and at most 64 waiting requests. Acquisition times out after six seconds. A full wait queue or timeout produces HTTP 503 for API requests. Each active runtime has its own limit, so total connections still scale with the number of runtimes. Transactions disable prepared statements and use SET LOCAL search_path for the Supabase transaction pooler.
 
 ## Request flow
 
@@ -75,7 +75,9 @@ Bind the authenticated customer and order to read-only server tools. Let the mod
 
 After commit, publish the UUID with the same idempotency key. Recovery selects up to 50 unsent records older than five seconds. The callback contains no matching code. Supabase Cron and Vault are configured separately with sql/recovery.sql. Queue delivery handles retries after successful publication. If a development queue is discarded or a published message ages out, the unsent sweep cannot redeliver it. Monitor overdue unprocessed records.
 
-If dispatch cannot reserve a slot, the next attempt normally waits three seconds. At five or more waiting READY orders for one restaurant, the oldest three retry after one second and the rest after five. This is a scheduling preference, with no guarantee of strict FIFO. The nearest-eligible search and capacity checks apply unchanged.
+Workers lock the restaurant row with `FOR NO KEY UPDATE` after locking their own order. This serializes short matching decisions at a pickup while letting other restaurants proceed. Count READY orders without live offers at that restaurant, ordered by ready_at and then ID. At five or more waiting orders, an order can claim a slot only if the number of eligible free slots exceeds the number of older waiting orders. For example, the fifth order can proceed immediately with five slots but yields with four. Each admitted order still picks the nearest eligible rider. Other restaurants can compete for the same rider, so slot locks and unique indexes enforce capacity across pickups.
+
+Failed attempts normally retry after three seconds. During a surge, the oldest three retry after one second and the rest after five. Priority is recalculated on every attempt. The policy trades some throughput at a busy restaurant for priority by waiting time. A rider may briefly wait for an older job to run.
 
 For two accepted READY orders at the same restaurant, PostGIS compares the nearer drop followed by the farther one against the direct distance to the farther drop. The customers must be within 500 m of each other and extra distance must be at most 20%. The optional pickup action locks both orders in UUID order, checks eligibility again and writes two status events in one commit. Separate delivery transitions release the slots independently. ETA remains a direct estimate without additional stop time.
 
@@ -90,6 +92,6 @@ For two accepted READY orders at the same restaurant, PostGIS compares the neare
 | Short event queries | No permanent connection per stream | Reads rise with open streams. Measure pool usage, batch queries or add managed fan-out when needed |
 | Geometric ETA | Works without a routing provider | Report it as an estimate. Calibrate speed and distance assumptions |
 
-## Evidence to add after deployment
+## Verification
 
-Record commit, host, timing window, order and rider counts, capacities, first-offer latency, failed requests, deliveries and any overlapping assignments from the database audit. With 100 riders of capacity two, at most 200 slots can be held simultaneously. Complete deliveries to release capacity during the 300-order scenario.
+The [production reports](evidence/production-load.json) include server and client timings for three load runs before surge admission and pool tuning. See [PROGRESS.md](PROGRESS.md) for release checks. With 100 riders of capacity two, at most 200 slots can be held simultaneously. The simulator completes deliveries during the run to release capacity.

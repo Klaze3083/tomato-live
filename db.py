@@ -24,10 +24,11 @@ async def connect():
         pool = AsyncConnectionPool(
             os.environ["DATABASE_URL"],
             min_size=0,
-            max_size=8,
+            max_size=2,
             open=False,
             timeout=6,
-            max_idle=30,
+            max_idle=10,
+            max_waiting=64,
             check=AsyncConnectionPool.check_connection,
             kwargs=dict(prepare_threshold=None, connect_timeout=5, row_factory=dict_row),
         )

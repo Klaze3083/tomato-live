@@ -55,8 +55,10 @@ async def health():
 
 def require_probe(authorization: str = Header(default="")):
     token = os.getenv("PROBE_TOKEN", "")
-    if len(token) < 32 or not secrets.compare_digest(
-        authorization.encode(), ("Bearer " + token).encode()
+    if (
+        os.getenv("VERCEL_ENV") == "production"
+        or len(token) < 32
+        or not secrets.compare_digest(authorization.encode(), ("Bearer " + token).encode())
     ):
         raise HTTPException(status_code=404, detail="Not found")
 
